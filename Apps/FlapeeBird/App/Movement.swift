@@ -1,12 +1,12 @@
 import SpriteKit
 
-private func sprite(_ name: String, _ width: CGFloat) -> SKSpriteNode {
+func sprite(_ name: String, _ width: CGFloat) -> SKSpriteNode {
     let node = SKSpriteNode(imageNamed: name)
     node.size = CGSize(width: width, height: width * node.size.height / node.size.width)
     return node
 }
 
-private func lettering(_ text: String, _ points: CGFloat, regular: Bool = false) -> SKLabelNode {
+func lettering(_ text: String, _ points: CGFloat, regular: Bool = false) -> SKLabelNode {
     let label = SKLabelNode(fontNamed: regular ? "Gaegu-Regular" : "Gaegu-Bold")
     label.fontSize = points
     label.text = text
@@ -16,10 +16,10 @@ private func lettering(_ text: String, _ points: CGFloat, regular: Bool = false)
     return label
 }
 
-private func button(_ image: String, _ text: String, _ width: CGFloat) -> SKSpriteNode {
+func button(_ image: String, _ text: String, _ width: CGFloat, font: CGFloat? = nil) -> SKSpriteNode {
     let plate = sprite(image, width)
     for shadow in [true, false] {
-        let label = lettering(text, width * 0.23)
+        let label = lettering(text, font ?? width * 0.23)
         if shadow { label.position.x = 2 }
         else { label.fontColor = .white; label.position.y = 3; label.zPosition = 3 }
         plate.addChild(label)
@@ -28,14 +28,14 @@ private func button(_ image: String, _ text: String, _ width: CGFloat) -> SKSpri
     return plate
 }
 
-private func scorePanel(_ score: Int) -> SKNode {
+func windowPanel(_ pixels: Int) -> SKNode {
     let panel = SKNode()
     // PatchedSprite uses 32/96 UV borders but 21/373 destination borders.
     // Draw in double menu units so all slice boundaries fall on pixels.
     let source = UIImage(named: "window-bg")!.cgImage!
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 746, height: 380), format: format).image { context in
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 746, height: pixels), format: format).image { context in
         func patch(_ height: Int, _ color: UIColor, header: Bool) {
             let tinted = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96), format: format).image { tint in
                 let original = UIImage(cgImage: source)
@@ -54,7 +54,7 @@ private func scorePanel(_ score: Int) -> SKNode {
                 }
             }
         }
-        patch(380, UIColor(red: 1, green: 196/255, blue: 138/255, alpha: 1), header: false)
+        patch(pixels, UIColor(red: 1, green: 196/255, blue: 138/255, alpha: 1), header: false)
         patch(125, UIColor(red: 1, green: 117/255, blue: 25/255, alpha: 1), header: true)
         UIColor.black.setFill()
         context.fill(CGRect(x: 0, y: 123, width: 746, height: 5))
@@ -62,6 +62,11 @@ private func scorePanel(_ score: Int) -> SKNode {
     let face = SKSpriteNode(texture: SKTexture(image: image))
     face.setScale(400.0/1024)
     panel.addChild(face)
+    return panel
+}
+
+private func scorePanel(_ score: Int) -> SKNode {
+    let panel = windowPanel(380)
     let title = lettering("YOUR SCORE", 26)
     title.position.y = 49
     panel.addChild(title)
@@ -75,6 +80,11 @@ private func basicGroup(_ score: Int, play: SKSpriteNode) -> SKNode {
     let panel = scorePanel(score)
     play.position = CGPoint(x: 0, y: -220)
     panel.addChild(play)
+    enter(panel)
+    return panel
+}
+
+func enter(_ panel: SKNode) {
     panel.zRotation = .pi/2
     panel.setScale(0)
     let entrance = SKAction.group([.rotate(toAngle: 0, duration: 0.18), .scale(to: 1, duration: 0.18)])
@@ -84,7 +94,6 @@ private func basicGroup(_ score: Int, play: SKSpriteNode) -> SKNode {
         node.setScale(1 + 0.08*(1-u)*(1-u)*sin(6 * .pi*u))
     }
     panel.run(.sequence([.wait(forDuration: 0.16), entrance, settle]))
-    return panel
 }
 
 final class Movement: SKScene {
@@ -123,11 +132,71 @@ final class Movement: SKScene {
     private var streamVolume: Float = 0
     private var nextFlapSound = 0.0
     private var bestScore = BestScore()
+    private var advanced = false
+    private var resultShown = false
+    private var transitioning = false
+    private var reward: RewardPanel?
+    private weak var abilityTouch: UITouch?
+    private var pressedPlate: SKSpriteNode?
+    private var restingY: CGFloat = 0
+    private let jet = AbilityControl(revive: false)
+    private let revive = AbilityControl(revive: true)
+    private let die = button("back-button", "DIE", 130)
+    private let eggs = eggCounter()
+
+    private func returnToMenu() {
+        menu = true
+        advanced = bestScore.royale
+        idleDistance = 0
+        course = advanced ? royaleStart(arc4random(), Int32(bestScore.value), bestScore.celebrated ? 1 : 0) : courseStart(arc4random())
+        scenery.clear()
+        stream.clear()
+        presentPhase()
+    }
+
+    private func exitPanels(keepTitle: Bool = false, _ completion: @escaping () -> Void) {
+        transitioning = true
+        for node in overlay.children where !keepTitle || node.name != "banner" { disappear(node) }
+        overlay.run(.sequence([.wait(forDuration: 0.28), .run { [weak self] in
+            self?.transitioning = false
+            completion()
+        }]))
+    }
+
+    private func displayMenu(scores: Bool = false, gameOver: Bool = false) {
+        play.removeFromParent()
+        reward = nil
+        if advanced && bestScore.pending > 0 {
+            let panel = RewardPanel()
+            overlay.addChild(panel)
+            reward = panel
+            panel.run(.sequence([.wait(forDuration: 0.05), .run { [weak self] in self?.audio.effect("lootbox") }]))
+        } else if advanced {
+            royaleMenu(overlay, play, bestScore, scores: scores, gameOver: gameOver)
+        } else {
+            if !gameOver {
+                let title = sprite("flapee-title", 368)
+                title.position.y = 248
+                overlay.addChild(title)
+                title.run(.repeatForever(.sequence([.moveBy(x: 0, y: 2.4, duration: 0.5),
+                                                   .moveBy(x: 0, y: -2.4, duration: 0.5)])))
+            }
+            let group = basicGroup(bestScore.value, play: play)
+            group.position.y = -20
+            overlay.addChild(group)
+            modeButton(overlay, bestScore.unlocked ? "ROYALE" : "UNLOCK ROYALE", 108)
+        }
+    }
+
+    private func finishReward() {
+        guard !transitioning else { return }
+        exitPanels { [weak self] in self?.returnToMenu() }
+    }
     #if DEBUG
     var telemetry = false { didSet { hud.isHidden = !telemetry } }
     #endif
     var running = false {
-        didSet { audio.running(running); frameTime = nil; last = nil; interval = 0; frames = 0 }
+        didSet { if !running { cancelPress() }; audio.running(running); frameTime = nil; last = nil; interval = 0; frames = 0 }
     }
 
     override func didMove(to view: SKView) {
@@ -154,6 +223,9 @@ final class Movement: SKScene {
         overlay.zPosition = 8
         world.addChild(safeFrame)
         safeFrame.addChild(overlay)
+        safeFrame.addChild(eggs)
+        advanced = bestScore.royale
+        if advanced { course = royaleStart(arc4random(), Int32(bestScore.value), bestScore.celebrated ? 1 : 0) }
         #if DEBUG
         hud.numberOfLines = 2
         hud.fontSize = 12
@@ -178,6 +250,7 @@ final class Movement: SKScene {
         hud.position = CGPoint(x: 200, y: height/2-280)
         #endif
         safeFrame.setScale(min(1, (height/2 - inset)/300))
+        eggs.position = CGPoint(x: 147, y: (height/2-inset)/safeFrame.xScale-20)
         render()
     }
 
@@ -207,6 +280,7 @@ final class Movement: SKScene {
     }
 
     private func presentPhase() {
+        cancelPress()
         prompt = nil
         elapsed = 0
         overlay.removeAllActions()
@@ -217,23 +291,36 @@ final class Movement: SKScene {
             node.position = CGPoint(x: x, y: y)
             overlay.addChild(node)
         }
+        eggs.isHidden = !advanced
+        resultShown = false
         if menu {
-            let title = sprite("flapee-title", 368)
-            place(title, 0, 248)
-            title.run(.repeatForever(.sequence([.moveBy(x: 0, y: 2.4, duration: 0.5),
-                                               .moveBy(x: 0, y: -2.4, duration: 0.5)])))
-            place(basicGroup(bestScore.value, play: play), 0, -20)
+            displayMenu()
         } else if course.phase == CourseReady {
+            if course.recharge < 0 {
+                jet.attach(to: overlay, at: -eggs.position.y + 26)
+                jet.plate.removeAllActions()
+                jet.plate.zRotation = 0
+                jet.plate.setScale(1)
+            }
             let hint = sprite("flap-tutorial", 400 * 132 / 288)
             prompt = hint
             place(hint, 0, -168)
+        } else if course.phase == CourseChance {
+            if course.score > 0 { overlay.addChild(points) }
+            revive.attach(to: overlay, at: -36, shake: true)
+            place(die, 0, -112)
+            die.setScale(0)
+            die.run(.sequence([.wait(forDuration: 0.3), .scale(to: 1, duration: 0.3)]))
         } else if course.phase == CourseOver {
             if course.score > 0 { overlay.addChild(points) }
+            if course.won != 0 { showResult(); return }
             let title = sprite("game-over-title", 321)
+            title.name = "banner"
             place(title, 0, 248)
             title.setScale(0)
             title.run(.scale(to: 1, duration: 0.2))
         } else {
+            if advanced { jet.attach(to: overlay, at: -eggs.position.y + 26) }
             let title = sprite("get-ready-title", 400 * 245 / 288)
             prompt = title
             place(title, 0, 220)
@@ -242,10 +329,19 @@ final class Movement: SKScene {
     }
 
     private func showResult() {
+        resultShown = true
         audio.music("theme")
-        let group = basicGroup(bestScore.value, play: play)
-        group.position.y = -20
-        overlay.addChild(group)
+        if advanced && (course.won != 0 || (course.celebrated == 0 && course.score > course.priorBest)) {
+            overlay.removeAllChildren()
+            audio.effect("new-high-score")
+            let won = course.won != 0
+            celebrate(overlay, won, bestScore.board.firstIndex { $0.name == "You" }! + 1)
+            overlay.run(.sequence([.wait(forDuration: won ? 8 : 4), .run { [weak self] in
+                self?.exitPanels { [weak self] in self?.returnToMenu() }
+            }]))
+        } else {
+            displayMenu(gameOver: true)
+        }
     }
 
     func reset() {
@@ -256,46 +352,115 @@ final class Movement: SKScene {
         nextFlapSound = clock
         lastCrossing = -1
         idleDistance = 0
-        course = courseStart(course.phase == CourseOver ? course.seed : arc4random())
+        let seed = course.phase == CourseOver ? course.seed : arc4random()
+        course = bestScore.royale ? royaleStart(seed, Int32(bestScore.value), bestScore.celebrated ? 1 : 0) : courseStart(seed)
         last = nil
         menu = false
         presentPhase()
         render()
     }
 
-    private func advance(_ now: Double) {
-        if let last, course.phase == CoursePlaying {
-            let velocity = course.motion.state.velocity
-            let score = course.score
-            courseAdvance(&course, now-last)
-            if course.score > score {
-                bestScore.record(course.score)
-                audio.effect("point")
-            }
-            if course.phase == CourseOver {
-                let state = course.motion.state
-                audio.music(nil)
-                audio.effect(state.y <= state.floorY ? "hit-ground" : "hit-pipe", variants: 2)
-            }
-            deathVelocity = velocity > 0 ? -velocity : 1.4
-            if course.phase == CourseOver { presentPhase() }
+    private func settleRoyale() {
+        bestScore.settle(course.score, prior: course.priorBest)
+        presentPhase()
+        if course.won == 0 {
+            elapsed = 2
+            showResult()
         }
-        last = now
+    }
+
+    private func advance(_ now: Double) {
+        defer { last = now }
+        guard let last, course.phase == CoursePlaying || course.phase == CourseChance || (course.phase == CourseReady && course.recharge > 0) else { return }
+        let before = course
+        courseAdvance(&course, now-last)
+        if course.score > before.score {
+            if !advanced { bestScore.record(course.score) }
+            audio.effect("point")
+        }
+        if before.motion.state.flaps != course.motion.state.flaps { stream.flap(); flapSound() }
+        if before.recharge > 0 && course.recharge == 0 && course.phase == CoursePlaying { jet.ready() }
+        guard course.phase != before.phase else { return }
+        if course.phase == CourseReady {
+            audio.music("theme-muted")
+            presentPhase()
+            return
+        }
+        if before.phase == CoursePlaying && course.won == 0 {
+            let state = course.motion.state
+            let velocity = before.motion.state.velocity
+            deathVelocity = velocity > 0 ? -velocity : 1.4
+            audio.music(advanced ? "heartbeat" : nil)
+            audio.effect(state.y <= state.floorY ? "hit-ground" : "hit-pipe", variants: 2)
+        }
+        if advanced && course.phase == CourseOver { settleRoyale() }
+        else { presentPhase() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard running, let touch = touches.first else { return }
         if menu || course.phase == CourseOver {
+            guard !transitioning else { return }
+            if let reward {
+                if reward.opened { finishReward() }
+                else if reward.ready {
+                    let amount = bestScore.claimReward()
+                    guard amount > 0 else { return }
+                    audio.effect("lootbox-open")
+                    reward.open(amount)
+                    reward.run(.sequence([.wait(forDuration: 3), .run { [weak self] in self?.finishReward() }]))
+                }
+                return
+            }
+            for name in ["mode", "scores", "back"] {
+                guard let control = overlay.childNode(withName: "//" + name),
+                      let parent = control.parent, parent.xScale > 0,
+                      control.contains(touch.location(in: parent)) else { continue }
+                playTouch = touch
+                audio.effect("button-pressed")
+                exitPanels(keepTitle: name != "mode") { [weak self] in
+                    guard let self else { return }
+                    if name == "mode" {
+                        self.bestScore.selectRoyale(!self.advanced)
+                        self.returnToMenu()
+                    } else {
+                        for node in self.overlay.children where node.name != "banner" { node.removeFromParent() }
+                        self.displayMenu(scores: name == "scores", gameOver: !self.menu)
+                    }
+                }
+                return
+            }
             if let group = play.parent, group.xScale > 0, play.contains(touch.location(in: group)) {
                 playTouch = touch
                 audio.effect("button-pressed")
+                if advanced {
+                    if let copy = play.copy() as? SKSpriteNode { play.parent?.addChild(copy) }
+                    for node in overlay.children {
+                        node.removeFromParent()
+                        safeFrame.addChild(node)
+                        node.zPosition += 8
+                        disappear(node)
+                    }
+                }
                 reset()
             }
             return
         }
         let wasPlaying = course.phase == CoursePlaying
         advance(CACurrentMediaTime())
-        guard course.phase != CourseOver else { render(); return }
+        guard course.phase != CourseOver, course.ability == Manual,
+              !wasPlaying || course.phase == CoursePlaying else { render(); return }
+        let location = touch.location(in: overlay)
+        guard pressedPlate == nil else { return }
+        if course.phase == CourseChance {
+            if revive.plate.contains(location) { press(revive.plate, touch) }
+            else if die.xScale > 0 && die.contains(location) { press(die, touch) }
+            return
+        }
+        if advanced && wasPlaying && jet.plate.contains(location) {
+            if course.recharge == 0 { press(jet.plate, touch) }
+            return
+        }
         stream.flap()
         flapSound()
         courseTap(&course)
@@ -306,7 +471,58 @@ final class Movement: SKScene {
         render()
     }
 
+    private func press(_ plate: SKSpriteNode, _ touch: UITouch) {
+        abilityTouch = touch
+        pressedPlate = plate
+        if plate.action(forKey: "press") == nil { restingY = plate.position.y } else { plate.position.y = restingY }
+        audio.effect("button-pressed")
+        plate.position.y -= 0.03 * plate.size.width
+        let shrink = SKAction.scale(to: 0.95, duration: 0.15)
+        shrink.timingMode = .easeOut
+        plate.run(shrink, withKey: "press")
+    }
+
+    private func cancelPress() {
+        pressedPlate?.removeAction(forKey: "press")
+        pressedPlate?.position.y = restingY
+        pressedPlate?.setScale(1)
+        pressedPlate = nil
+        abilityTouch = nil
+    }
+
+    private func release(_ touch: UITouch) {
+        advance(CACurrentMediaTime())
+        guard let plate = pressedPlate else { return }
+        let inside = plate.contains(touch.location(in: overlay))
+        let y = plate.position.y
+        cancelPress()
+        plate.position.y = y
+        let lift = SKAction.moveTo(y: restingY, duration: 0.3)
+        lift.timingMode = .easeOut
+        plate.run(.group([lift, abilityBounce(0.3, 0.05)]), withKey: "press")
+        audio.effect("button-released")
+        guard inside else { return }
+        if plate === jet.plate && courseBoost(&course) != 0 {
+            audio.music("theme-fast")
+        } else if plate === revive.plate && courseRevive(&course) != 0 {
+            stream.clear(reviving: true)
+            streamVolume = 0
+            lastCrossing = -1
+            audio.stream(0)
+            audio.music("theme-muted")
+            audio.effect("revive")
+            overlay.removeAllChildren()
+            shown = -1
+            elapsed = 0
+        } else if plate === die && course.phase == CourseChance {
+            courseDie(&course)
+            settleRoyale()
+        }
+        render()
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let abilityTouch, touches.contains(abilityTouch) { release(abilityTouch) }
         if let playTouch, touches.contains(playTouch) {
             self.playTouch = nil
             audio.effect("button-released")
@@ -315,6 +531,7 @@ final class Movement: SKScene {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         self.playTouch = nil
+        cancelPress()
     }
 
     private func flapSound() {
@@ -329,8 +546,12 @@ final class Movement: SKScene {
         if let frameTime {
             let dt = now-frameTime
             let step = min(dt, 0.1)
-            if menu || course.phase == CourseReady { idleDistance += step*0.4 }
-            if menu {
+            if (menu && !advanced) || (!menu && course.phase == CourseReady) { idleDistance += step*0.4 }
+            if advanced && (menu || course.won != 0) {
+                let previous = course.motion.state.flaps
+                courseAutopilot(&course, step)
+                if course.motion.state.flaps != previous { stream.flap(); flapSound() }
+            } else if menu {
                 motionAdvance(&preview, step)
                 let target = previewTarget()
                 if preview.state.y < target && clock >= nextPreviewFlap {
@@ -340,7 +561,7 @@ final class Movement: SKScene {
                     flapSound()
                 }
             }
-            clock += step
+            clock += step * (course.ability == Manual ? 1 : 2)
             elapsed += min(dt, 0.1)
             interval += dt
             frames += 1
@@ -379,7 +600,8 @@ final class Movement: SKScene {
     // Design coordinates are 400 points per world unit, including on tall phones.
     private func render() {
         updatePrompt()
-        let s = menu ? preview.state : course.motion.state
+        let basicPreview = menu && !advanced
+        let s = basicPreview ? preview.state : course.motion.state
         let floorY = height/2 + s.floorY*400
         let camera = idleDistance + Double(course.motion.state.ticks)*0.4/Double(MotionHz)
         soil.position.y = floorY - 410
@@ -388,34 +610,47 @@ final class Movement: SKScene {
         for (i, gate) in gates.enumerated() {
             let g = courseGate(&course, Int32(i/2))
             let lower = i.isMultiple(of: 2)
-            gate.isHidden = menu ? i >= 4 : g.gap == 0
+            gate.isHidden = basicPreview ? i >= 4 : g.gap == 0
             if gate.isHidden { continue }
-            let center = menu ? previewCenters[i/2] : g.center
-            let gap = menu ? 0.45 : g.gap
-            let texture = pipeTextures[menu ? i % 4 : Int(lower ? g.bottom : g.top)]
+            let center = basicPreview ? previewCenters[i/2] : g.center
+            let gap = basicPreview ? 0.45 : g.gap
+            let texture = pipeTextures[basicPreview ? i % 4 : Int(lower ? g.bottom : g.top)]
             if gate.texture !== texture { gate.texture = texture }
             let lip = height/2 + 400*(center + (lower ? -1 : 1)*gap/2)
             gate.yScale = lower ? 1 : -1
-            let x = menu ? previewX(Int(i/2)) : g.x
+            let x = basicPreview ? previewX(Int(i/2)) : g.x
             gate.position = CGPoint(x: 200+400*x, y: lip)
         }
 
         let idle = !menu && course.phase == CourseReady
-        let dead = !menu && course.phase == CourseOver
+        let finished = !menu && course.phase == CourseOver
+        let chance = course.phase == CourseChance
+        let dead = chance || (finished && course.won == 0)
+        let boost = course.ability == Boost || course.ability == Clearance
+        let age = Double(course.age)/60
+        bird.setScale(boost ? 1.2 + 0.2*sin(2 * .pi * age/0.3) : 1)
+        bird.color = .white
+        bird.colorBlendFactor = course.ability == Recovery && course.age % 12 >= 6 ? 0.65 : 0
+        if chance {
+            revive.update(actionPrice(&course, Int32(Revival)), Double(course.chance)/300)
+        } else if advanced && jet.plate.parent != nil {
+            jet.update(actionPrice(&course, Int32(Jetstream)), course.recharge == 0 ? 0 :
+                1 - Double(max(0, course.recharge-1))/600)
+        }
         let remaining = max(0, 1-elapsed/0.4)
         flash.alpha = dead ? remaining*remaining : 0
-        if dead && elapsed >= 2 && play.parent == nil { showResult() }
+        if finished && elapsed >= 2 && !resultShown { showResult() }
         bird.position = CGPoint(x: 200+s.x*400, y: height/2+s.y*400)
         bird.zRotation = (15 + min(0, s.velocity + 0.4)*50) * .pi / 180
         if idle {
             bird.position.y += sin(clock*2 * .pi)*3.6
         } else if dead {
             let t = min(2, elapsed)
-            bird.position.y = max(floorY, bird.position.y+400*deathVelocity*t-600*t*t)
+            if !advanced { bird.position.y = max(floorY, bird.position.y+400*deathVelocity*t-600*t*t) }
             // QuadraticGraph(0, -180, 2, true) takes b=2 and defaults to one second.
             let u = max(0, 1-t)
             bird.zRotation = (180 - 178*u*u - 2*u) * .pi / 180
-        } else if !menu && course.score > 0 && shown != Int(course.score) {
+        } else if !menu && !finished && course.score > 0 && shown != Int(course.score) {
             shown = Int(course.score)
             points.removeFromParent()
             points = lettering(String(shown), 210)
@@ -431,7 +666,7 @@ final class Movement: SKScene {
         if clock > previousEffectTime {
             let y = dead ? (bird.position.y-height/2)/400 : s.y
             let crossed = stream.update(time: clock, dt: clock-previousEffectTime, camera: camera, y: y,
-                          rotation: bird.zRotation, death: dead ? elapsed : nil, ground: s.floorY)
+                          rotation: bird.zRotation, death: dead ? elapsed : nil, ground: s.floorY, boost: boost, force: course.ability == Boost)
             if crossed && !dead { lastCrossing = clock }
             let volume = Float(max(0, 1 - (clock - lastCrossing) / 0.1))
             if volume != streamVolume {

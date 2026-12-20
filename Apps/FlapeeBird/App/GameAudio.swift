@@ -54,7 +54,11 @@ final class GameAudio: NSObject {
         for p in players.values where p.isPlaying { p.pause() }
         if wasEnabled && !active {
             do { try AVAudioSession.sharedInstance().setActive(false) }
-            catch { NSLog("Audio deactivation %@", error.localizedDescription) }
+            catch {
+                #if DEBUG
+                NSLog("Audio deactivation %@", error.localizedDescription)
+                #endif
+            }
         }
     }
 
@@ -70,7 +74,11 @@ final class GameAudio: NSObject {
             let musicReady = track.map { startLoop(player($0)) } ?? true
             let streamReady = applyStreamVolume()
             if musicReady && streamReady { return }
-        } catch { NSLog("Audio session %@", error.localizedDescription) }
+        } catch {
+            #if DEBUG
+            NSLog("Audio session %@", error.localizedDescription)
+            #endif
+        }
 
         // Unlock can precede session availability. Never retry across a pause.
         guard attempt < 3 else { return }
@@ -90,10 +98,12 @@ final class GameAudio: NSObject {
         if let cached = players[name] { return cached }
         guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
               let p = try? AVAudioPlayer(contentsOf: url) else {
+            #if DEBUG
             NSLog("Cannot load %@", name)
+            #endif
             return nil
         }
-        if name.hasPrefix("theme") || name == "piss" { p.numberOfLoops = -1 }
+        if name.hasPrefix("theme") || name == "piss" || name == "heartbeat" { p.numberOfLoops = -1 }
         p.volume = name == "theme-muted" ? 0.5 : 1
         players[name] = p
         return p
@@ -103,8 +113,13 @@ final class GameAudio: NSObject {
         queue.async { [self] in
             guard track != name else { return }
             if let old = track {
-                players[old]?.stop()
-                players[old]?.currentTime = 0
+                if name == "heartbeat" && old == "theme-muted" {
+                    players[old]?.pause()
+                } else {
+                    players[old]?.stop()
+                    players[old]?.currentTime = 0
+                }
+                if old == "heartbeat" && name != "theme-muted" { players["theme-muted"]?.currentTime = 0 }
             }
             track = name
             if enabled, let name { player(name)?.play() }

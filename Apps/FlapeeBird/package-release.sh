@@ -1,8 +1,6 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
-mkdir -p Releases
-ipa="$PWD/Releases/FlapeeBird-v1.0.0-Final-Unsigned.ipa"
+ipa="$PWD/Releases/FlapeeBird-v1.1.0-Final-Unsigned.ipa"
 [ ! -e "$ipa" ] || { echo "Already exists: $ipa" >&2; exit 1; }
 sh verify-build.sh
 work=$(mktemp -d "$PWD/Build/package.XXXXXX")

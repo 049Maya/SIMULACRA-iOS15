@@ -10,3 +10,5 @@ Native trail adapted from Game 31 PissEffect and GBDemoLevel, with original piss
 Game 31 ordinary FlapeeBird audio decoded from original Vorbis to PCM WAV.
 Modern iOS adaptation by 049Maya. Original artwork by Kaigan Games and original creators, courtesy of the asset dumpers. Non-commercial use only. Above credits describe the legacy release.
 Stage 6 uses Game 31 sun.png and adapts LightingGenerator and LightingCompositor from the same source collection.
+Stage 11 • Game 31 Royale interface PNGs and original Vorbis effects converted to AAC by the iOS port.
+Stage 12 • Game 31 apps/flapee Jetstream and revival plates, original jetstream-border from android/assets FIFormat level zero. sounds/flapee theme-fast, heartbeat and revive converted from Ogg to AAC.

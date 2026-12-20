@@ -29,8 +29,12 @@ final class BirdStream {
         root.addChild(ribbon)
     }
 
-    func clear() {
+    private var boostUntil = 0.0, boostSpeed = 0.0
+
+    func clear(reviving: Bool = false) {
         samples.removeAll(keepingCapacity: true)
+        if reviving { active = false; pulse = false }
+        boostUntil = 0
         change = 0
         blink = 0
         lastHit = -1
@@ -42,9 +46,17 @@ final class BirdStream {
     func flap() { pulse = false }
 
     func update(time: Double, dt: Double, camera: Double, y: Double, rotation: Double,
-                death: Double?, ground: Double) -> Bool {
+                death: Double?, ground: Double, boost: Bool, force: Bool) -> Bool {
         var crossed = false
-        if time >= change {
+        if boost && time >= boostUntil {
+            let pick = Double.random(in: 0..<6.9)
+            let pair = pick < 1.7 ? (2.5, 1.7) : pick < 3.8 ? (2.2, 2.1) :
+                pick < 4.2 ? (2.9, 0.4) : pick < 5.4 ? (1.8, 1.2) : (3.1, 0.3)
+            boostSpeed = pair.0
+            boostUntil = time + pair.1
+        }
+        if force { active = true; change = time }
+        else if time >= change {
             active.toggle()
             change = time + .random(in: active ? 0.2...1 : 0.3...0.8)
         }
@@ -57,7 +69,7 @@ final class BirdStream {
         let base = pick < 10 ? 0.015 : (pick < 15 ? 0.01 : 0.025)
         let width = active && pulse ? base + 0.005*sin(2 * .pi*time/0.09) : 0
         let angle = death == nil ? -rotation - .pi/18 : rotation
-        let speed = (death == nil ? 0.5 : 2.1) + 0.15 + 0.3*sin(2 * .pi*time)
+        let speed = (boost ? boostSpeed : death == nil ? 0.5 : 2.1) + 0.15 + 0.3*sin(2 * .pi*time)
         let head = Sample(p: SIMD2(camera-0.022, y-0.035),
                           v: SIMD2(cos(angle), sin(angle))*speed, width: width, phase: time)
         if samples.isEmpty { samples = [head, head]; return false }

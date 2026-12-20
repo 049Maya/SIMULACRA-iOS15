@@ -67,18 +67,51 @@ static int pipeArt(Course *c) {
     return index;
 }
 
+// GBNormalLevel. Zero terminates each sequence. Only successful actions
+// will call advancePrice once execution is integrated.
+static const int prices[3][2][7] = {
+    {{20,40,60,100}, {10,20,40,60,80,100}},
+    {{30,40,60,100}, {20,40,60,80,100}},
+    {{40,60,100}, {40,60,80,100}}
+};
+
+int actionPrice(const Course *c, int action) {
+    if (!c->royale || (unsigned)action > Revival) return 0;
+    return prices[c->stage-1][action][c->priceIndex[action]];
+}
+
+void advancePrice(Course *c, int action) {
+    if (actionPrice(c, action) && prices[c->stage-1][action][c->priceIndex[action]+1])
+        c->priceIndex[action]++;
+}
+
+static void nextStage(Course *c) {
+    int previous[] = {actionPrice(c, Jetstream), actionPrice(c, Revival)};
+    c->stage++;
+    c->generated = 0;
+    c->cursor = 1.0;
+    for (int a = Jetstream; a <= Revival; a++) {
+        c->priceIndex[a] = 0;
+        while (actionPrice(c, a) < previous[a]) advancePrice(c, a);
+    }
+}
+
 static void generate(Course *c, Gate *g) {
     if (!c->remaining) {
         c->direction *= -1;
         c->remaining = 3 + (int)(3*draw(c));
     }
     c->remaining--;
-    double jitter = .1*draw(c);
+    double jitter = (c->stage == 3 ? .05 : .1)*draw(c);
     if (draw(c) >= .5) jitter = -jitter;
-    double y = c->lastY + jitter + c->direction*.2*draw(c);
-    double gap = c->stage == 1 ? .45 : .3 + .1*draw(c);
+    double y = c->lastY + jitter + c->direction*(c->stage == 3 ? .05 : .2)*draw(c);
+    double gap;
+    if (c->royale)
+        gap = c->stage == 1 ? .50 + .10*draw(c) :
+              c->stage == 2 ? .30 + .20*draw(c) : .35;
+    else gap = c->stage == 1 ? .45 : .3 + .1*draw(c);
     c->lastY = fmax(.08 + gap/2, fmin(1.32 - gap/2, y));
-    c->cursor += c->stage == 1 ? .9 : .6;
+    c->cursor += c->stage == 1 ? .9 : c->stage == 2 ? .6 : .3;
     *g = (Gate){.x=c->cursor, .center=c->lastY+c->motion.state.floorY, .gap=gap};
     g->top = pipeArt(c);
     g->bottom = pipeArt(c);
@@ -92,56 +125,166 @@ Course courseStart(uint32_t seed) {
     return c;
 }
 
+Course royaleStart(uint32_t seed, int priorBest, int celebrated) {
+    Course c = courseStart(seed);
+    c.royale = 1;
+    c.priorBest = priorBest;
+    c.celebrated = celebrated;
+    return c;
+}
+
 Gate courseGate(const Course *c, int index) {
     return index >= 0 && index < GateCount ? c->gates[index] : (Gate){0};
 }
 
 void courseTap(Course *c) {
-    if (c->phase == CourseOver) *c = courseStart(c->seed);
+    if (c->phase == CourseOver) {
+        int best = c->priorBest > c->score ? c->priorBest : c->score;
+        *c = c->royale ? royaleStart(c->seed, best, c->celebrated || c->won) : courseStart(c->seed);
+    }
+    if (c->phase == CourseChance || c->ability) return;
+    if (c->phase == CourseReady && c->recharge) c->recharge = 1;
     c->phase = CoursePlaying;
     motionFlap(&c->motion);
 }
 
-static void courseTick(Course *c) {
+static void courseTick(Course *c, int automatic) {
     Flight *s = &c->motion.state;
     flightTick(s);
     // Centered coordinates. Java advances the cursor by one interval before placement.
     c->cursor -= .4 / MotionHz;
+    int limit = c->royale ? (c->stage == 1 ? 5 : 10) : EasyLength;
+    int finalStage = c->royale ? 3 : 2;
+    int capacity = c->royale ? GateCount : 4;
+    if (!automatic && c->royale && c->stage < finalStage && c->generated >= limit)
+        c->cursor = 1.0;
     int touching = 0;
-    for (int i = 0; i < GateCount; ++i) {
+    for (int i = 0; i < capacity; ++i) {
         Gate *g = &c->gates[i];
         if (g->gap && (g->x -= .4 / MotionHz) < -.5 - c->width/2)
             *g = (Gate){0};
-        if (!g->gap && c->cursor <= .5 + c->width/2 + 1e-12 &&
-            (c->stage == 2 || c->generated < EasyLength))
+        if (c->ability != Clearance && c->ability != Recovery && !g->gap && c->cursor <= .5 + c->width/2 + 1e-12 &&
+            (automatic || c->stage == finalStage || c->generated < limit))
             generate(c, g);
         if (!g->gap) continue;
         if (fabs(g->x - s->x) <= (c->width + s->width)/2 - .06 &&
             fabs(g->center - s->y) + s->width/2 >= g->gap/2)
             touching = 1;
     }
-    c->contact = touching ? c->contact + 1 : 0;
-    if (s->y <= s->floorY || c->contact > .05 * MotionHz) {
+    if (automatic || c->ability == Recovery) return;
+    c->contact = !c->ability && touching ? c->contact + 1 : 0;
+    if (!c->ability && (s->y <= s->floorY || c->contact > .05 * MotionHz)) {
         c->phase = CourseOver;
-        s->velocity = 0;
-        return;
+        if (!c->royale) { s->velocity = 0; return; }
+        c->phase = CourseChance;
+        c->chance = 0;
+        s->velocity = s->velocity > 0 ? -s->velocity : 1.4;
     }
-    for (int i = 0; i < GateCount; ++i) {
+    for (int i = 0; i < capacity; ++i) {
         Gate *g = &c->gates[i];
         if (g->gap && !g->passed && g->x < s->x - 1e-12) {
             g->passed = 1;
             c->score++;
-            if (c->score == EasyLength) {
-                c->stage = 2;
-                c->generated = 0;
-                c->cursor = 1.0; // screen right + stageStartX
+            if (c->royale && !c->celebrated && c->score > 34 && c->score > c->priorBest) {
+                c->won = 1;
+                c->ability = c->recharge = 0;
+                c->phase = CourseOver;
+                return;
+            }
+            if (c->royale ? (c->score == 5 || c->score == 15) : c->score == EasyLength) {
+                nextStage(c);
             }
         }
     }
 }
 
+static void steer(Course *c) {
+    Flight *s = &c->motion.state;
+    double target = 0, nearest = INFINITY;
+    for (int i = 0; i < GateCount; i++) {
+        Gate g = c->gates[i];
+        if (g.gap && g.x > s->x - (s->width+c->width)/2 && g.x < nearest) {
+            nearest = g.x;
+            double rise = 1./6 + s->width/2;
+            target = g.center - g.gap/2 + s->width/2 + fmax(0, g.gap-rise)/2;
+        }
+    }
+    if (s->y < target) motionFlap(&c->motion);
+}
+
+int courseBoost(Course *c) {
+    if (!c->royale || c->phase != CoursePlaying || c->ability || c->recharge) return 0;
+    advancePrice(c, Jetstream);
+    c->ability = Boost;
+    c->age = c->contact = 0;
+    c->recharge = -1;
+    return 1;
+}
+
+int courseRevive(Course *c) {
+    if (c->phase != CourseChance) return 0;
+    advancePrice(c, Revival);
+    c->phase = CoursePlaying;
+    c->ability = Recovery;
+    c->chance = c->contact = c->age = 0;
+    c->motion.state.velocity = 0;
+    c->generated = c->score - (c->stage == 1 ? 0 : c->stage == 2 ? 5 : 15);
+    return 1;
+}
+
+void courseDie(Course *c) {
+    if (c->phase == CourseChance) c->phase = CourseOver;
+}
+
+static int emptyCourse(const Course *c) {
+    for (int i=0; i<GateCount; i++) if (c->gates[i].gap) return 0;
+    return 1;
+}
+
 void courseAdvance(Course *c, double seconds) {
-    if (c->phase != CoursePlaying) return;
+    if (c->phase == CourseReady && c->recharge > 0) {
+        c->recharge += consumeSteps(&c->motion, seconds);
+        if (c->recharge > 10*MotionHz+1) c->recharge = 0;
+        return;
+    }
+    if (c->phase != CoursePlaying && c->phase != CourseChance) return;
     int steps = consumeSteps(&c->motion, seconds);
-    while (steps-- > 0 && c->phase == CoursePlaying) courseTick(c);
+    while (steps-- > 0) {
+        int rate = c->ability ? 2 : 1;
+        for (int i=0; i<rate; i++) {
+            if (c->recharge > 0 && ++c->recharge > 10*MotionHz+1) c->recharge = 0;
+            if (c->phase == CourseChance) {
+                // Death physics continue while camera ticks stay frozen.
+                flightTick(&c->motion.state);
+                c->motion.state.ticks--;
+                if (++c->chance > 5*MotionHz) { courseDie(c); return; }
+                continue;
+            }
+            if (c->ability && ++c->age > 10*MotionHz && c->ability == Boost)
+                c->ability = Clearance;
+            if (c->ability == Clearance || c->ability == Recovery) {
+                c->cursor = 1.4;
+                if (emptyCourse(c) && (c->ability == Clearance || c->motion.state.y >= 0)) {
+                    if (c->ability == Recovery) c->motion.state.velocity = 0;
+                    c->phase = CourseReady;
+                    c->ability = Manual;
+                    return;
+                }
+            }
+            courseTick(c, 0);
+            if (c->phase == CourseOver) return;
+            if (c->ability) steer(c);
+        }
+    }
+}
+
+// FlapeeBirdScreen.update: aim for the nearest opening still overlapping the bird.
+// Automatic flight advances scenery and physics without contact or score events.
+void courseAutopilot(Course *c, double seconds) {
+    if (!c->royale || (!c->won && c->phase != CourseReady)) return;
+    int steps = consumeSteps(&c->motion, seconds);
+    while (steps-- > 0) {
+        courseTick(c, 1);
+        steer(c);
+    }
 }
