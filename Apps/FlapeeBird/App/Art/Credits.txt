@@ -1,0 +1,12 @@
+Flapee Bird 1.0.0 • iOS port by 049Maya
+https://github.com/049Maya/simulacra-recreation-ios6 • flapeebird-v1.0.0
+Based on the Game 31 source collection https://github.com/imzahahs/game31
+Credit to the SIMULACRA developers and Game 31 contributors.
+Modified native C translation of ordinary FlapeeBirdScreen, GBDemoLevel,
+GBFlapeeBirdScreen and sengine calculations. UIKit host and native
+renderer added. Story and service integrations omitted. See LICENSE.
+Original FlapeeBird PNG artwork from Game 31. Gaegu Bold copyright 2018 The Gaegu Project Authors. See Gaegu-OFL.txt.
+Native trail adapted from Game 31 PissEffect and GBDemoLevel, with original piss.png and splash1.png.
+Game 31 ordinary FlapeeBird audio decoded from original Vorbis to PCM WAV.
+Modern iOS adaptation by 049Maya. Original artwork by Kaigan Games and original creators, courtesy of the asset dumpers. Non-commercial use only. Above credits describe the legacy release.
+Stage 6 uses Game 31 sun.png and adapts LightingGenerator and LightingCompositor from the same source collection.

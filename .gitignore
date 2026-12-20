@@ -1,0 +1,9 @@
+Build/
+Releases/
+*.ipa
+*.log
+.DS_Store
+xcuserdata/
+DerivedData/
+*.mobileprovision
+*.p12
