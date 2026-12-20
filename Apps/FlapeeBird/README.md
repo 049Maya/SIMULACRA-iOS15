@@ -6,7 +6,7 @@ Play through the original menus and animated tutorial into ordinary mode with dy
 
 ## Installation and verification
 
-[Download the unsigned IPA](https://github.com/049Maya/SIMULACRA-iOS15/releases/download/flapeebird-v1.0.0/FlapeeBird-v1.0.0-Final-Unsigned.ipa) and follow the [build and installation guide](../../Documentation/FlapeeBird/BUILD-INSTRUCTIONS.md). A compatible signing and installation method is required. The owner reported 72/72 checks passed across iPhone 7 Plus (iOS 15.8.7) and iPhone 13 (iOS 17.2) for the [original Stage 8 candidate. The final release uses `io.github.049maya.flapeebird` and a restored icon. The owner passed 24/24 additional checks for these changes, bringing the total to 96/96 with no observations. All nine stages are approved. Scores from the temporary identifier stay in that app’s container.
+[Download the unsigned IPA](https://github.com/049Maya/SIMULACRA-iOS15/releases/download/flapeebird-v1.0.0/FlapeeBird-v1.0.0-Final-Unsigned.ipa) and follow the [build and installation guide](../../Documentation/FlapeeBird/BUILD-INSTRUCTIONS.md). A compatible signing and installation method is required. The owner reported 72/72 checks passed across iPhone 7 Plus (iOS 15.8.7) and iPhone 13 (iOS 17.2) for the original Stage 8 candidate. The final release uses `io.github.049maya.flapeebird` and a restored icon. The owner passed 24/24 additional checks for these changes, bringing the total to 96/96 with no observations. All nine stages are approved. Scores from the temporary identifier stay in that app’s container.
 
 ## Scope and differences
 
