@@ -2,7 +2,7 @@
 
 ## Install the release
 
-Save the IPA and SHA256SUMS.txt together. In that directory run `shasum -a 256 -c SHA256SUMS.txt` before signing. Stock iOS requires a signed app. Sign a copy with a compatible iOS signing tool, an Apple Development identity and a provisioning profile covering your device and `io.github.049maya.flapeebird`. Connect the iPhone and select it in Xcode under Window → Devices and Simulators. Under Installed Apps use + to select the signed IPA.
+hi guys, maya here, chatgpt gave shitty advice. my advice is use trollstore/trollstore lite, legacy-ios toolkit will reject the iPA due to improper signatures, while trollstore will install it just fine! cheers!
 
 ## Build independently
 
