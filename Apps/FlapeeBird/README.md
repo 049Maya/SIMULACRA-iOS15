@@ -26,7 +26,7 @@ Older unlocked profiles with a best above 34 count as having already celebrated.
 
 ## Credits and development
 
-Thank you to Kaigan Games for creating the original game, and to the original artists, asset dumpers, SIMULACRA developers and Game 31 contributors. The [Game 31 source collection](https://github.com/imzahahs/game31) supplies reference behavior and original assets. The iOS adaptation by 049Maya uses native Swift, UIKit and SpriteKit with a C translation of gameplay logic. See the [legacy credits](App/Art/Credits.txt), [license](App/Art/LICENSE) and [Gaegu notice](App/Art/Gaegu-OFL.txt) from The Gaegu Project Authors.
+Thank you to Kaigan Games and the original SIMULACRA: Pipe Dreams development team, and to the original artists and asset dumpers. The [Game 31 source collection](https://github.com/imzahahs/game31) supplies reference behavior and original assets. The iOS adaptation by 049Maya uses native Swift, UIKit and SpriteKit with a C translation of gameplay logic. See the [legacy credits](App/Art/Credits.txt), [license](App/Art/LICENSE) and [Gaegu notice](App/Art/Gaegu-OFL.txt) from The Gaegu Project Authors.
 
 The owner supplied an AI-assisted restoration of the original standalone Flapee Bird icon. The device icons are resized copies of the unmodified PNG. The restoration applies only to the app icon.
 

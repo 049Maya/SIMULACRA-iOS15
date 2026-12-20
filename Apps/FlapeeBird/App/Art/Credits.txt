@@ -1,7 +1,7 @@
 Flapee Bird 1.0.0 • iOS port by 049Maya
 https://github.com/049Maya/simulacra-recreation-ios6 • flapeebird-v1.0.0
 Based on the Game 31 source collection https://github.com/imzahahs/game31
-Credit to the SIMULACRA developers and Game 31 contributors.
+Credit to Kaigan Games and the original SIMULACRA: Pipe Dreams development team.
 Modified native C translation of ordinary FlapeeBirdScreen, GBDemoLevel,
 GBFlapeeBirdScreen and sengine calculations. UIKit host and native
 renderer added. Story and service integrations omitted. See LICENSE.
